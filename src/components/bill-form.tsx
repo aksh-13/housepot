@@ -6,13 +6,13 @@ import {
   equalPercents,
   formatPercent,
   type ItemLine,
-  MAX_ITEMS,
   parseDollars,
   parsePercent,
   splitBill,
 } from "@/domain/split";
 import { formatCents } from "@/money";
 import { SubmitButton } from "./buttons";
+import { ItemGroups } from "./item-groups";
 
 type Split = "equal" | "receipt" | "items" | "percent";
 
@@ -88,17 +88,6 @@ export function BillForm({ members, meId, initial, action, token, billId }: Prop
     const key = String(nextKey.current++);
     setLines((now) => [...now, { key, name: "", price: "", who: tickedIds, ...line }]);
   };
-  const changeLine = (key: string, change: Partial<LineValues>) =>
-    setLines((now) => now.map((l) => (l.key === key ? { ...l, ...change } : l)));
-  const toggleWho = (key: string, id: string) =>
-    setLines((now) =>
-      now.map((l) =>
-        l.key === key
-          ? { ...l, who: l.who.includes(id) ? l.who.filter((w) => w !== id) : [...l.who, id] }
-          : l,
-      ),
-    );
-
   const choose = (next: Split) => {
     setSplit(next);
     // A fair starting point, so a percentage split is a nudge away rather than blank boxes.
@@ -148,7 +137,7 @@ export function BillForm({ members, meId, initial, action, token, billId }: Prop
       setScan({
         busy: false,
         message: read.itemsMatchSubtotal
-          ? `Read ${read.items.length} items, and they add up to the subtotal. Tick who had each one.`
+          ? `Read ${read.items.length} items, and they add up to the subtotal. They start as shared by everyone: tick some to change who shared them.`
           : `Read ${read.items.length} items adding up to ${formatCents(sum)}${read.subtotalCents !== null ? `, but the receipt says ${formatCents(read.subtotalCents)}` : ""}. Check them against the receipt before saving.`,
       });
     } catch {
@@ -389,61 +378,16 @@ export function BillForm({ members, meId, initial, action, token, billId }: Prop
       {split === "items" && (
         <fieldset className="field">
           <legend className="legend">Items, before tax</legend>
-          {lines.map((l) => (
-            <div key={l.key} className="item-line">
-              <input type="hidden" name="line" value={l.key} />
-              <div className="pair">
-                <input
-                  name={`line:${l.key}:name`}
-                  className="input"
-                  placeholder="Item"
-                  maxLength={40}
-                  aria-label="Item"
-                  value={l.name}
-                  onChange={(e) => changeLine(l.key, { name: e.target.value })}
-                />
-                <input
-                  name={`line:${l.key}:price`}
-                  className="input own-items"
-                  inputMode="decimal"
-                  placeholder="0.00"
-                  aria-label={`Price of ${l.name || "item"}`}
-                  value={l.price}
-                  onChange={(e) => changeLine(l.key, { price: e.target.value })}
-                />
-              </div>
-              <div className="who">
-                {ticked.map((m) => (
-                  <label key={m.id} className="chip">
-                    <input
-                      type="checkbox"
-                      name={`line:${l.key}:who`}
-                      value={m.id}
-                      checked={l.who.includes(m.id)}
-                      onChange={() => toggleWho(l.key, m.id)}
-                    />
-                    <span>{label(m.id)}</span>
-                  </label>
-                ))}
-                <button
-                  type="button"
-                  className="btn-quiet"
-                  onClick={() => setLines((now) => now.filter((x) => x.key !== l.key))}
-                >
-                  Remove
-                </button>
-              </div>
-            </div>
-          ))}
-          {lines.length < MAX_ITEMS && (
-            <button type="button" className="btn" onClick={() => addLine()}>
-              Add an item
-            </button>
-          )}
+          <ItemGroups
+            lines={lines}
+            setLines={setLines}
+            addLine={() => addLine()}
+            people={ticked.map((m) => ({ id: m.id, name: label(m.id) }))}
+          />
           <span className="hint">
             {itemLines.length > 0
               ? `Items so far: ${formatCents(itemsSum)}. Anything left of the subtotal is shared by everyone ticked.`
-              : "Each line is split between whoever is ticked on it."}
+              : "Each item is split between whoever shared it."}
           </span>
         </fieldset>
       )}
