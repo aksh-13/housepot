@@ -941,3 +941,32 @@ form > .receipt {
 .swap-asked {
   margin-top: var(--space-3);
 }
+
+/* ── Shopping list ──────────────────────────────────────────────────────── */
+
+/* The box and its button on one line, the box taking what is left. */
+.shopping-add {
+  display: flex;
+  gap: var(--space-2);
+  margin-top: var(--space-4);
+}
+
+.shopping-add .input {
+  flex: 1;
+  min-width: 0;
+}
+
+/* Buttons at the end of a line sit level with its text, however tall they are. */
+.shopping-row {
+  align-items: center;
+}
+
+/* Seven tabs do not fit a narrow phone: the row scrolls sideways instead of squeezing. */
+.masthead-tabs .nav {
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.masthead-tabs .nav::-webkit-scrollbar {
+  display: none;
+}

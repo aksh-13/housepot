@@ -1,7 +1,7 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 
-type Tab = "house" | "chores" | "teams" | "bills" | "settle" | "settings";
+type Tab = "house" | "chores" | "teams" | "shopping" | "bills" | "settle" | "settings";
 
 /**
  * The top of every signed-in page: the wordmark and the places you can go. Houses that settle up
@@ -12,6 +12,7 @@ export function Masthead({ current, settle = false }: { current?: Tab; settle?: 
     ["house", "House", "/house"],
     ["chores", "Chores", "/house/chores"],
     ["teams", "Teams", "/teams"],
+    ["shopping", "Shopping", "/shopping"],
     ...(settle
       ? ([
           ["bills", "Bills", "/bills"],

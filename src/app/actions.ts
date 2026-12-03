@@ -32,6 +32,7 @@ import {
   textDebtPaid,
   textNewDebts,
 } from "@/domain/settleup";
+import { addItems, markBought, putBack, removeItem } from "@/domain/shopping";
 import { answerSwap, cancelSwap, requestSwap } from "@/domain/swaps";
 import {
   addNudge,
@@ -612,6 +613,42 @@ export async function nudgeAction(fd: FormData): Promise<void> {
       ? `Noted. You are the only one on ${sent.teamName}, so nobody else was told.`
       : `${sent.teamName} has been told.`,
   );
+}
+
+// ── Shopping list ─────────────────────────────────────────────────────────────
+
+const quoted = (names: string[]) => names.map((n) => `"${n}"`).join(", ");
+
+/** Adds one thing to the shopping list, or several separated by commas. */
+export async function shoppingAddAction(fd: FormData): Promise<void> {
+  const { member, house } = await requireMember("/shopping");
+  const added = await addItems(getDb(), {
+    houseId: house.id,
+    memberId: member.id,
+    text: str(fd, "items"),
+    now: new Date(),
+  });
+  if (!added.ok) back("/shopping", "error", added.error);
+  if (added.already.length > 0) {
+    const were = `${quoted(added.already)} ${added.already.length === 1 ? "was" : "were"} already on the list.`;
+    back("/shopping", "notice", added.added.length > 0 ? `Added. ${were}` : were);
+  }
+  redirect("/shopping");
+}
+
+/** Ticks something off the shopping list, puts it back, or removes it: the form says which. */
+export async function shoppingItemAction(fd: FormData): Promise<void> {
+  const { member } = await requireMember("/shopping");
+  const args = { itemId: str(fd, "itemId"), memberId: member.id, now: new Date() };
+  const what = str(fd, "what");
+  const done =
+    what === "bought"
+      ? await markBought(getDb(), args)
+      : what === "back"
+        ? await putBack(getDb(), args)
+        : await removeItem(getDb(), args);
+  if (!done.ok) back("/shopping", "error", done.error);
+  redirect("/shopping");
 }
 
 // ── Bills ─────────────────────────────────────────────────────────────────────

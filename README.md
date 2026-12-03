@@ -32,6 +32,16 @@ In a house that settles up by e-Transfer, the same balance also tracks shared bi
 - The home screen shows the fewest payments that would square the house up right now. They become real debts at the next settle-up.
 - Any housemate can edit or delete a bill until a settle-up has happened. Every change shows in the activity feed, and nothing is erased from the ledger: an edit or delete writes opposite entries.
 
+## Shopping list
+
+Every house has a shopping list, under **Shopping**.
+
+- Anyone adds what the house is out of. Commas add several things at once ("milk, eggs, bin bags").
+- Whoever buys something presses **Got it**. It moves to "Bought this week" with their name, and drops off after seven days.
+- A tick made by mistake can be put back, and something added by mistake can be removed.
+- Something still to buy is on the list once, however it is capitalised. Once bought, it can be added again.
+- The list moves no money and sends no messages. In an e-Transfer house, whoever paid for the shop adds a bill for it.
+
 ## Teams
 
 A bigger house can split into cleaning teams that take turns being on duty: one team for a set number of weeks (one to eight), then the next, round and round. Set it up on the Teams tab. A house with no teams works exactly as before.
@@ -182,6 +192,7 @@ src/domain/      the rules, as plain functions that take a database and a time
   split.ts       who owes what on a bill (plain arithmetic, also used by the form's preview)
   bills.ts       shared bills: add, edit, delete, and their ledger entries
   teams.ts       cleaning teams: who is on duty, who is on which team, nudges
+  shopping.ts    the shopping list: add, tick off, put back, remove
   inbound.ts     forwarded Interac emails: matching payments and money requests
   interac.ts     reading Interac's emails (wording not yet checked against real ones)
 src/providers/   texts, email, payments, photo storage: a real and a fake version of each
