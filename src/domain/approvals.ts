@@ -238,6 +238,10 @@ type SubmitArgs = { turnId: string; memberId: string; photoIds: string[]; now: D
 export async function submitDone(db: Db, a: SubmitArgs): Promise<SubmitResult> {
   return db.tx(async (t) => {
     const turn = await lockTurn(t, a.turnId);
+    // The page may have been open since before the deadline. Say what happened, not just "no".
+    if (turn?.status === "open") {
+      return fail("The deadline has passed, so this one expired. It is open to the rest of the house now.");
+    }
     if (!turn || turn.status !== "assigned") return fail("This turn is no longer waiting.");
     if (turn.team_id) {
       const doer = await memberById(t, a.memberId);

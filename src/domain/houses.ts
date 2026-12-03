@@ -1,7 +1,7 @@
 import { randomBytes } from "node:crypto";
 import type { Db } from "@/db";
 import { cardHousesOn } from "@/settings";
-import { nextMonthStart, nextTermEnd } from "@/time";
+import { localDate, nextMonthStart, nextTermEnd } from "@/time";
 import { logActivity } from "./activity";
 import { transfer } from "./ledger";
 
@@ -53,6 +53,18 @@ export type House = {
   /** The day the first team's first stint began, as YYYY-MM-DD. */
   teamStart: string | null;
 };
+
+/**
+ * Whether a missed deadline is charged in this house right now. Not while it is paused, and not in a
+ * card house whose term has ended: that house is about to be cashed out, which cancels what is waiting.
+ */
+export function chargesMisses(
+  house: Pick<House, "paused" | "moneyMode" | "settlementDate" | "tz">,
+  now: Date,
+): boolean {
+  if (house.paused) return false;
+  return house.moneyMode === "etransfer" || house.settlementDate > localDate(now, house.tz);
+}
 
 const MEMBER_COLUMNS = `m.id, m.house_id as "houseId", m.user_id as "userId", m.status,
   m.rotation_position as "rotationPosition", m.auto_reload as "autoReload", m.customer_ref as "customerRef",

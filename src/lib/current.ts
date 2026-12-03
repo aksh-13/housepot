@@ -1,8 +1,11 @@
 import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
+import { after } from "next/server";
 import { getDb } from "@/db";
 import { sessionUser, type User } from "@/domain/auth";
 import { getHouse, type House, type Member, memberForUser } from "@/domain/houses";
+import { catchUp, textMisses } from "@/domain/tick";
+import { getProviders } from "@/providers";
 import { SESSION_COOKIE, SESSION_MAX_AGE_SECONDS } from "./session";
 
 /** The signed-in user for the current page or action, or null. */
@@ -20,13 +23,24 @@ export async function requireUser(next: string): Promise<User> {
 
 export type HouseSession = { user: User; member: Member; house: House };
 
-/** The signed-in user's house. People without a house are sent to the front page. */
+/**
+ * The signed-in user's house. People without a house are sent to the front page.
+ *
+ * Every page and every action of a housemate starts here, so this is also where the house is caught
+ * up: turns past their deadline are charged and opened before the page is drawn or the action runs,
+ * instead of whenever the scheduler next comes round. The texts about it go out after the response.
+ */
 export async function requireMember(next = "/house"): Promise<HouseSession> {
   const user = await requireUser(next);
   const member = await memberForUser(getDb(), user.id);
   if (!member) redirect("/");
   const house = await getHouse(getDb(), member.houseId);
   if (!house) redirect("/");
+  const missed = await catchUp(getDb(), house, new Date());
+  if (missed.length > 0) {
+    const link = `${await baseUrl()}/house`;
+    after(() => textMisses(getDb(), getProviders().sms, house, missed, link));
+  }
   return { user, member, house };
 }
 

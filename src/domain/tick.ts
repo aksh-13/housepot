@@ -7,7 +7,7 @@ import { localDate } from "@/time";
 import { logActivity } from "./activity";
 import { closeTimedOutSubmissions } from "./approvals";
 import { ensureTurns } from "./chores";
-import { activeMembers, HOUSE_COLUMNS, type House, type Member } from "./houses";
+import { activeMembers, chargesMisses, HOUSE_COLUMNS, type House, type Member } from "./houses";
 import { choreBounty, memberBalance } from "./ledger";
 import { applyPaymentEvent } from "./payments";
 import { settleHouse } from "./settlement";
@@ -51,50 +51,91 @@ async function send(ctx: Ctx, to: string, body: string): Promise<void> {
   }
 }
 
-async function chargeMisses(ctx: Ctx, house: House, members: Member[]): Promise<void> {
-  const overdue = await ctx.db.query<{
-    id: string;
-    chore_id: string;
-    assignee_member_id: string;
-    team_id: string | null;
-    name: string;
-  }>(
+/** A turn whose miss has just been charged, with what the texts about it need. */
+export type MissedTurn = {
+  id: string;
+  chore_id: string;
+  assignee_member_id: string;
+  team_id: string | null;
+  name: string;
+};
+
+/** Charges every turn of the house that is past its deadline. Each is charged once, whoever asks. */
+async function chargeMisses(db: Db, house: House, now: Date): Promise<MissedTurn[]> {
+  const overdue = await db.query<MissedTurn>(
     `select t.id, t.chore_id, t.assignee_member_id, t.team_id, c.name
      from turns t join chores c on c.id = t.chore_id
      where t.house_id = $1 and t.status = 'assigned' and t.due_at < $2
        and not exists (select 1 from submissions s where s.turn_id = t.id and s.status = 'pending')
      order by t.due_at`,
-    [house.id, ctx.now],
+    [house.id, now],
   );
+  const missed: MissedTurn[] = [];
   for (const turn of overdue.rows) {
-    const missed = await missTurn(ctx.db, { turnId: turn.id, now: ctx.now });
-    if (!missed.ok) continue;
-    ctx.summary.misses += 1;
-    const bounty = formatCents(await choreBounty(ctx.db, turn.chore_id));
+    if ((await missTurn(db, { turnId: turn.id, now })).ok) missed.push(turn);
+  }
+  return missed;
+}
+
+/** Tells the house about misses that have just been charged: who paid, and that the chore is open. */
+export async function textMisses(
+  db: Db,
+  sms: Sms,
+  house: House,
+  missed: MissedTurn[],
+  link: string,
+): Promise<void> {
+  if (missed.length === 0) return;
+  const members = await activeMembers(db, house.id);
+  // A text that fails to send must never stop the others.
+  const send = (to: string, body: string) =>
+    sms.send(to, body).catch((err) => {
+      console.error(`Text to ${to} failed:`, err instanceof Error ? err.message : err);
+    });
+  for (const turn of missed) {
+    const bounty = formatCents(await choreBounty(db, turn.chore_id));
     for (const m of members) {
       if (turn.team_id && m.teamId === turn.team_id) {
-        const balance = formatCents(await memberBalance(ctx.db, m.id));
+        const balance = formatCents(await memberBalance(db, m.id));
         await send(
-          ctx,
           m.contact,
-          `Your team missed ${turn.name}. The ${bounty} was split between everyone on the team, and your balance is now ${balance}. It is open to the house now: whoever does it takes it. ${ctx.link}`,
+          `Your team missed ${turn.name}. The ${bounty} was split between everyone on the team, and your balance is now ${balance}. It is open to the house now: whoever does it takes it. ${link}`,
         );
       } else if (!turn.team_id && m.id === turn.assignee_member_id) {
-        const balance = formatCents(await memberBalance(ctx.db, m.id));
+        const balance = formatCents(await memberBalance(db, m.id));
         await send(
-          ctx,
           m.contact,
-          `You missed ${turn.name}. ${bounty} moved out of your balance (now ${balance}). It is open to the house now: whoever does it takes it. ${ctx.link}`,
+          `You missed ${turn.name}. ${bounty} moved out of your balance (now ${balance}). It is open to the house now: whoever does it takes it. ${link}`,
         );
       } else {
-        await send(
-          ctx,
-          m.contact,
-          `${turn.name} is open: +${bounty} to whoever does it, with a photo. ${ctx.link}`,
-        );
+        await send(m.contact, `${turn.name} is open: +${bounty} to whoever does it, with a photo. ${link}`);
       }
     }
   }
+}
+
+/**
+ * What every visit to the app does before anything else: the scheduler's time-based steps for one
+ * house. Votes whose time is up are closed, turns past their deadline are charged and opened, and
+ * the next turns are handed out. The clock decides these things, not how recently the scheduler
+ * ran, so no page shows a turn the rules say is over, and no action can cancel, reassign or vote on
+ * something that should already have been settled. Returns the turns it charged, for textMisses;
+ * the scheduler finds nothing left to do for them.
+ */
+export async function catchUp(db: Db, house: House, now: Date): Promise<MissedTurn[]> {
+  if (!chargesMisses(house, now)) return [];
+  const proposals = await closeOldProposals(db, house.id, now);
+  await lapseSwaps(db, house.id, now);
+  const approvals = await closeTimedOutSubmissions(db, house.id, now);
+  const missed = await chargeMisses(db, house, now);
+  if (proposals + approvals + missed.length > 0) await ensureTurns(db, house.id, now);
+  return missed;
+}
+
+async function tickMisses(ctx: Ctx, house: House): Promise<void> {
+  const missed = await chargeMisses(ctx.db, house, ctx.now);
+  ctx.summary.misses += missed.length;
+  await textMisses(ctx.db, ctx.p.sms, house, missed, ctx.link);
 }
 
 async function sendReminders(ctx: Ctx, house: House, members: Member[]): Promise<void> {
@@ -268,7 +309,7 @@ async function tickEtransferHouse(ctx: Ctx, house: House): Promise<void> {
   await closeOldProposals(ctx.db, house.id, ctx.now);
   await lapseSwaps(ctx.db, house.id, ctx.now);
   ctx.summary.approvalsClosed += await closeTimedOutSubmissions(ctx.db, house.id, ctx.now);
-  await chargeMisses(ctx, house, await activeMembers(ctx.db, house.id));
+  await tickMisses(ctx, house);
   ctx.summary.turnsCreated += await ensureTurns(ctx.db, house.id, ctx.now);
   await sendReminders(ctx, house, await activeMembers(ctx.db, house.id));
 }
@@ -285,7 +326,7 @@ async function tickHouse(ctx: Ctx, house: House): Promise<void> {
   await closeOldProposals(ctx.db, house.id, ctx.now);
   await lapseSwaps(ctx.db, house.id, ctx.now);
   ctx.summary.approvalsClosed += await closeTimedOutSubmissions(ctx.db, house.id, ctx.now);
-  await chargeMisses(ctx, house, await activeMembers(ctx.db, house.id));
+  await tickMisses(ctx, house);
   ctx.summary.turnsCreated += await ensureTurns(ctx.db, house.id, ctx.now);
   const members = await activeMembers(ctx.db, house.id);
   await sendReminders(ctx, house, members);
